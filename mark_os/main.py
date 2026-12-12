@@ -51,8 +51,11 @@ def get_repositories() -> List[Repository]:
 def _all_available(repos: List[Repository]) -> dict:
     available: dict = {}
     for r in repos:
-        for p in r.list_all():
-            available[p.name] = p
+        try:
+            for p in r.list_all():
+                available[p.name] = p
+        except RuntimeError as e:
+            print(f"[warnung] {e}", file=sys.stderr)
     return available
 
 
@@ -153,7 +156,12 @@ def cmd_search(args: argparse.Namespace) -> None:
     repos = get_repositories()
     seen = set()
     for r in repos:
-        for p in r.search(args.suchbegriff):
+        try:
+            results = r.search(args.suchbegriff)
+        except RuntimeError as e:
+            print(f"[warnung] {e}", file=sys.stderr)
+            continue
+        for p in results:
             if p.name in seen:
                 continue
             seen.add(p.name)
