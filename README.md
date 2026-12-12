@@ -1,5 +1,9 @@
 # mark-os
 
+[![PyPI version](https://img.shields.io/pypi/v/mark-os-pkg?color=blue)](https://pypi.org/project/mark-os-pkg/)
+[![Python versions](https://img.shields.io/pypi/pyversions/mark-os-pkg)](https://pypi.org/project/mark-os-pkg/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 Ein plattformübergreifender Paketmanager für **Linux, Windows und macOS** mit:
 
 * **Eigenem Online-Archiv** (FastAPI-Server + Neon-Datenbank)
@@ -12,32 +16,35 @@ Ein plattformübergreifender Paketmanager für **Linux, Windows und macOS** mit:
 
 ## Installation (für andere Nutzer)
 
-### Linux / macOS
+### Linux / macOS / Windows
 
 ```bash
-pip install mark-os
-# oder aus dem Repo:
-pip install git+https://github.com/<dein-name>/mark-os.git
+pip install mark-os-pkg
 ```
 
-Falls `pip` sich wehrt (PEP 668), sauber isoliert mit pipx:
+Danach steht der Befehl **`mark-os`** zur Verfügung.
+
+> **Warum `mark-os-pkg`?** Der reine Name `mark-os` war auf PyPI nicht
+> verfügbar (zu ähnlich zum bestehenden Projekt `markos` – PyPI ignoriert
+> bei der Prüfung Bindestriche). Der **Befehl** heißt trotzdem `mark-os`.
+
+Falls `pip` sich wehrt (PEP 668 / „externally managed environment"), sauber
+isoliert mit pipx:
 
 ```bash
-pipx install mark-os
+pipx install mark-os-pkg
 ```
 
-### Windows
+Oder direkt aus dem Repo:
 
-```powershell
-pip install mark-os
+```bash
+pip install git+https://github.com/amirmammadli13-sys/mark-os.git
 ```
-
-Voraussetzung: Python 3.8+ von https://python.org (Häkchen „Add to PATH" beim Installer).
 
 ### Aus einer Wheel-Datei (ohne PyPI)
 
 ```bash
-pip install mark_os-0.1.0-py3-none-any.whl
+pip install mark_os_pkg-0.1.0-py3-none-any.whl
 ```
 
 > Der Wheel ist `py3-none-any` – **eine Datei für alle drei Betriebssysteme**.
@@ -189,7 +196,7 @@ python -m mark_os.build_index ./meine_pakete ./index.json
 ## Entwicklung
 
 ```bash
-git clone https://github.com/<dein-name>/mark-os.git
+git clone https://github.com/amirmammadli13-sys/mark-os.git
 cd mark-os
 pip install -e .
 mark-os --help
@@ -202,6 +209,22 @@ mkdir -p mark_os/packages/neues-paket
 # pkg.json + Programmdatei ablegen
 python -m mark_os.build_index mark_os/packages mark_os/index.json
 ```
+
+### Neues Release veröffentlichen
+
+```bash
+# Version in mark_os/__init__.py erhöhen
+vim mark_os/__init__.py
+
+# Bauen und prüfen
+python -m build
+python -m twine check dist/*
+
+# Hochladen (Token von https://pypi.org/manage/account/token/)
+TWINE_USERNAME=__token__ TWINE_PASSWORD=pypi-... python -m twine upload dist/*
+```
+
+> **Hinweis:** Wenn `/tmp` (tmpfs) voll ist, mit `TMPDIR=$HOME/tmp` bauen.
 
 ---
 
