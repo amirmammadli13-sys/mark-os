@@ -12,8 +12,11 @@ DATABASE_URL = os.environ.get(
 # Neon-URL braucht sslmode=require
 if DATABASE_URL.startswith("postgres"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
-    if "?sslmode=" not in DATABASE_URL:
-        DATABASE_URL += "?sslmode=require"
+    # WICHTIG: prüfen ob sslmode schon egal mit ? oder & gesetzt ist
+    # (Neon liefert z.B. ?channel_binding=require&sslmode=require)
+    if "sslmode=" not in DATABASE_URL:
+        sep = "&" if "?" in DATABASE_URL else "?"
+        DATABASE_URL += f"{sep}sslmode=require"
 
 engine = create_engine(
     DATABASE_URL,
