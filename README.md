@@ -2,82 +2,158 @@
 
 Ein plattformübergreifender Paketmanager für **Linux, Windows und macOS** mit:
 
-* **Eigenem Archiv** (eigene `index.json`)
+* **Eigenem Online-Archiv** (FastAPI-Server + Neon-Datenbank)
 * **Externe Repositories** (HTTP/HTTPS oder lokale Dateien)
-* **Installieren / Entfernen / Auflisten / Suchen**
+* **Installieren / Entfernen / Auflisten / Suchen / Ausführen**
 * **Abhängigkeitsauflösung** (inkl. Zykluserkennung)
 * **Hash-Prüfung** (SHA-256) bei Downloads
 
-## Installation
+---
+
+## Installation (für andere Nutzer)
+
+### Linux / macOS
 
 ```bash
-cd /home/amir/pkgman
-pip install .
+pip install mark-os
+# oder aus dem Repo:
+pip install git+https://github.com/<dein-name>/mark-os.git
 ```
 
-Danach ist der Befehl `mark-os` verfügbar.
-
-## Erste Schritte
-
-### 1. Eigenes Archiv einrichten
-Das Repository legt standardmäßig ein lokales Archiv unter `~/.local/share/mark-os/index.json` (Linux) an.  
-Du kannst eigene Pakete darin ablegen und mit `build_index` einen Index erzeugen:
+Falls `pip` sich wehrt (PEP 668), sauber isoliert mit pipx:
 
 ```bash
-python -m mark_os.build_index ./meine_pakete ~/.local/share/mark-os/index.json
+pipx install mark-os
 ```
 
-### 2. Paket installieren
-```bash
-mark-os install hello-cli
-mark-os install calc editor
+### Windows
+
+```powershell
+pip install mark-os
 ```
 
-### 3. Paket entfernen
+Voraussetzung: Python 3.8+ von https://python.org (Häkchen „Add to PATH" beim Installer).
+
+### Aus einer Wheel-Datei (ohne PyPI)
+
 ```bash
-mark-os remove hello-cli
-mark-os remove calc --version 1.2.0
+pip install mark_os-0.1.0-py3-none-any.whl
 ```
 
-### 4. Installierte Pakete auflisten
+> Der Wheel ist `py3-none-any` – **eine Datei für alle drei Betriebssysteme**.
+
+---
+
+## Schnellstart
+
 ```bash
+# Eigenes Archiv verbinden (einmalig)
+mark-os repo add online https://mark-os-xxxx.onrender.com
+
+# Pakete suchen und installieren
+mark-os search tetris
+mark-os install tetris
+
+# Was ist installiert?
 mark-os list
+
+# Paket ausführen – ohne PATH-Eintrag, plattformübergreifend
+mark-os run tetris
+mark-os run calc-cli 5 + 3
+
+# Entfernen
+mark-os remove tetris
 ```
 
-### 5. In Repos suchen
+### Warum kein `sudo`?
+
+mark-os installiert bewusst **nur für den aktuellen Benutzer**:
+
+| OS | Speicherort |
+|---|---|
+| Linux | `~/.local/share/mark-os/` |
+| macOS | `~/Library/Application Support/mark-os/` |
+| Windows | `%LOCALAPPDATA%\mark-os\` |
+
+Mit `sudo` landeten Pakete stattdessen in `/root/` und wären für dich unbrauchbar.
+
+### Startbefehle im PATH (optional)
+
+Damit installierte Programme auch direkt (`tetris` statt `mark-os run tetris`) laufen:
+
+**Linux** – in `~/.bashrc` ergänzen:
 ```bash
-mark-os search texteditor
+export PATH="$HOME/.local/share/mark-os/bin:$PATH"
 ```
 
-### 6. Externes Repository hinzufügen
+**macOS** – in `~/.zshrc` ergänzen:
 ```bash
-mark-os repo add mein-repo https://mein-server.org/repo/index.json
-mark-os repo list
+export PATH="$HOME/Library/Application Support/mark-os/bin:$PATH"
 ```
 
-## Paket-Format (pkg.json)
+**Windows** – Umgebungsvariable `Path` erweitern:
+```
+%LOCALAPPDATA%\mark-os\bin
+```
 
-Ein Paketordner sieht so aus:
+---
+
+## Eigenes Archiv betreiben (für mehrere Nutzer)
+
+Der Server teilt ein Archiv mit allen – Nutzer verbinden es per `repo add`.
+
+```bash
+cd server
+pip install -r requirements.txt
+uvicorn main:app --port 8000
+```
+
+Lokal testen: http://localhost:8000 (Web-UI), http://localhost:8000/docs (API)
+
+### API-Endpunkte
+
+| Endpunkt | Beschreibung |
+|---|---|
+| `GET /` | Web-UI |
+| `GET /packages` | Alle Pakete (`?search=`, `?platform=`) |
+| `GET /packages/{name}` | Ein Paket |
+| `POST /packages` | Paket hochladen |
+| `GET /index.json` | CLI-kompatibler Archiv-Index |
+| `GET /search?q=` | Suchen |
+| `GET /docs` | Interaktive API-Doku |
+| `GET /health` | Health-Check |
+
+### Deployment (kostenlos)
+
+| Dienst | Zweck | Kosten |
+|---|---|---|
+| **Render.com** | FastAPI-Server + gratis `*.onrender.com` | Free-Tier |
+| **Neon.tech** | PostgreSQL | Free-Tier |
+
+`Dockerfile` und `render.yaml` liegen im Repo – Render deployed direkt daraus.
+Die `DATABASE_URL` aus Neon als Env-Variable eintragen, fertig.
+
+---
+
+## Paket-Format (`pkg.json`)
 
 ```
 mein-paket/
 ├── pkg.json
-└── mein-binary
+└── mein-programm.py
 ```
-
-`pkg.json` Beispiel:
 
 ```json
 {
   "name": "mein-paket",
   "version": "1.0.0",
   "description": "Ein Beispielprogramm",
-  "depends": [],
+  "depends": ["anderes-paket"],
   "platforms": ["linux", "windows", "macos"],
   "files": [
     {
       "url": "https://mein-server.org/mein-paket-1.0.0.tar.gz",
-      "filename": "mein-binary",
+      "filename": "mein-programm.py",
       "sha256": "...",
       "dest": null
     }
@@ -89,25 +165,65 @@ mein-paket/
 }
 ```
 
-* `depends` — Liste von Paketnamen, die zuerst installiert werden müssen.
-* `platforms` — Plattformen, auf denen das Paket läuft. Fehlt die Angabe, sind alle erlaubt.
-* `files` — Zu herunterladende Dateien. `url` kann leer sein für lokale Platzhalter.
-* `dest` — Absoluter Zielpfad bei Installation. `null` bedeutet: nur in den Paketordner entpacken.
-* `installer` — `script`, `binary`, `zip` oder `python`.
-* `install_script` — optionales Skript, das nach dem Download ausgeführt wird.
+| Feld | Bedeutung |
+|---|---|
+| `depends` | Pakete, die zuerst installiert werden |
+| `platforms` | Erlaubte Plattformen (fehlt die Angabe: alle) |
+| `files[].url` | Download-URL; `null` = lokale Datei aus dem Archiv |
+| `files[].dest` | Absoluter Zielpfad; `null` = nur in Paketordner |
+| `installer` | `script`, `binary`, `zip`, `python` |
+| `install_script` | Optionales Skript nach dem Download |
+
+**Windows-Hinweis:** `curses`-Programme (wie Tetris) tragen
+`"platforms": ["linux", "macos"]` – auf Windows lehnt der Resolver sie
+automatisch ab, statt sie fehlschlagen zu lassen.
+
+### Archiv-Index erzeugen
+
+```bash
+python -m mark_os.build_index ./meine_pakete ./index.json
+```
+
+---
+
+## Entwicklung
+
+```bash
+git clone https://github.com/<dein-name>/mark-os.git
+cd mark-os
+pip install -e .
+mark-os --help
+```
+
+Neues Paket ins eigene Archiv:
+
+```bash
+mkdir -p mark_os/packages/neues-paket
+# pkg.json + Programmdatei ablegen
+python -m mark_os.build_index mark_os/packages mark_os/index.json
+```
+
+---
 
 ## Architektur
 
 ```
 mark_os/
 ├── mark_os/
-│   ├── main.py          # Befehlszeile (argparse)
+│   ├── main.py          # Befehlszeile (install/remove/list/search/run/repo)
 │   ├── config.py        # OS-spezifische Pfade
 │   ├── pkg.py           # Paket-Datenmodell
 │   ├── repo.py          # Index-Laden (lokal / HTTP)
 │   ├── resolve.py       # Abhängigkeitsauflösung
-│   ├── install.py       # Download, Hash, Installation
-│   └── build_index.py   # Index-Generator für eigene Archive
+│   ├── install.py       # Download, Hash, Installation, Wrapper
+│   └── build_index.py   # Index-Generator
+├── server/              # FastAPI-Online-Archiv
+│   ├── main.py
+│   ├── models.py
+│   ├── schemas.py
+│   └── database.py
+├── Dockerfile
+├── render.yaml
 ├── setup.py
 └── README.md
 ```

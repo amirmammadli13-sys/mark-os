@@ -5,7 +5,11 @@
       "version": "1.0.0",
       "description": "Beispielprogramm: gibt eine Begrüßung aus",
       "depends": [],
-      "platforms": ["linux", "windows", "macos"],
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
       "files": [
         {
           "url": null,
@@ -24,7 +28,11 @@
       "version": "2.1.0",
       "description": "Einfacher Kommandozeilen-Taschenrechner",
       "depends": [],
-      "platforms": ["linux", "windows", "macos"],
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
       "files": [
         {
           "url": null,
@@ -34,6 +42,28 @@
         }
       ],
       "installer": "script",
+      "install_script": null,
+      "homepage": "https://example.org/mark-os",
+      "license": "MIT"
+    },
+    {
+      "name": "tetris",
+      "version": "1.0.0",
+      "description": "Klassisches Tetris im Terminal (curses)",
+      "depends": [],
+      "platforms": [
+        "linux",
+        "macos"
+      ],
+      "files": [
+        {
+          "url": null,
+          "filename": "tetris.py",
+          "sha256": null,
+          "dest": null
+        }
+      ],
+      "installer": "binary",
       "install_script": null,
       "homepage": "https://example.org/mark-os",
       "license": "MIT"

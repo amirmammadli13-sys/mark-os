@@ -3,11 +3,14 @@
 import argparse
 import json
 import os
+import stat
+import subprocess
 import sys
 from typing import List, Optional
 
 from .config import (
     current_platform,
+    get_bin_dir,
     get_config_file,
     get_data_dir,
     get_install_dir,
@@ -74,6 +77,14 @@ def cmd_install(args: argparse.Namespace) -> None:
     for pkg in order:
         install_package(pkg, force=args.force, local_search_dirs=local_search_dirs)
 
+    # Hinweis: bin-Ordner evtl. nicht im PATH
+    bin_dir = get_bin_dir()
+    path_entries = os.environ.get("PATH", "").split(os.pathsep)
+    if bin_dir not in path_entries:
+        print(f"\n[tipp] Startbefehle liegen in: {bin_dir}")
+        print("       Ohne PATH-Eintrag einfach so ausführen:")
+        print(f"       mark-os run {order[0].name}")
+
 
 def cmd_remove(args: argparse.Namespace) -> None:
     removed = uninstall_package(args.name, args.version)
@@ -91,6 +102,51 @@ def cmd_list(args: argparse.Namespace) -> None:
         return
     for entry in sorted(os.listdir(install_dir)):
         print(entry)
+
+
+def _find_script(pkg_dir: str) -> Optional[str]:
+    """Findet das Startskript eines installierten Pakets."""
+    for fn in sorted(os.listdir(pkg_dir)):
+        if fn.endswith(".py") and fn != "__init__.py":
+            return os.path.join(pkg_dir, fn)
+    for fn in ("main", "run", "start"):
+        for ext in ("", ".sh", ".bat", ".cmd"):
+            cand = os.path.join(pkg_dir, fn + ext)
+            if os.path.isfile(cand):
+                return cand
+    # Einzige ausführbare Datei
+    entries = [e for e in os.listdir(pkg_dir) if os.path.isfile(os.path.join(pkg_dir, e))]
+    if len(entries) == 1:
+        return os.path.join(pkg_dir, entries[0])
+    return None
+
+
+def cmd_run(args: argparse.Namespace) -> None:
+    """Führt ein installiertes Paket aus – ohne dass der bin-Ordner im PATH steht."""
+    install_dir = get_install_dir()
+    matches = sorted(
+        (e for e in os.listdir(install_dir) if e.startswith(f"{args.name}-")),
+        reverse=True,
+    ) if os.path.isdir(install_dir) else []
+    if not matches:
+        print(f"[fehler] '{args.name}' ist nicht installiert", file=sys.stderr)
+        sys.exit(1)
+
+    pkg_dir = os.path.join(install_dir, matches[0])
+    script = _find_script(pkg_dir)
+    if script is None:
+        print(f"[fehler] Kein Startskript in {pkg_dir} gefunden", file=sys.stderr)
+        sys.exit(1)
+
+    if script.endswith(".py"):
+        cmd = [sys.executable, script] + args.argumente
+    elif sys.platform == "win32":
+        cmd = [script] + args.argumente
+    else:
+        os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
+        cmd = [script] + args.argumente
+
+    sys.exit(subprocess.call(cmd))
 
 
 def cmd_search(args: argparse.Namespace) -> None:
@@ -143,6 +199,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     # list
     p_list = sub.add_parser("list", help="Installierte Pakete auflisten")
     p_list.set_defaults(func=cmd_list)
+
+    # run
+    p_run = sub.add_parser("run", help="Installiertes Paket ausführen")
+    p_run.add_argument("name", help="Paketname")
+    p_run.add_argument("argumente", nargs="*", help="Argumente an das Paket")
+    p_run.set_defaults(func=cmd_run)
 
     # search
     p_search = sub.add_parser("search", help="In Repositories suchen")

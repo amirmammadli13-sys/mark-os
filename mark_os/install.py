@@ -86,8 +86,16 @@ def install_package(pkg: Package, force: bool = False, local_search_dirs: Option
         script_path = os.path.join(pkg_dir, pkg.install_script)
         if os.path.exists(script_path):
             os.chmod(script_path, os.stat(script_path).st_mode | stat.S_IXUSR)
-            runner = [sys.executable] if script_path.endswith(".py") else []
-            subprocess.run(runner + [script_path], check=True)
+            if script_path.endswith(".py"):
+                subprocess.run([sys.executable, script_path], check=True)
+            elif sys.platform == "win32":
+                # .bat/.cmd brauchen cmd.exe, .sh existiert auf Windows nicht
+                if script_path.endswith((".bat", ".cmd")):
+                    subprocess.run([script_path], shell=True, check=True)
+                else:
+                    print(f"[warnung] Skript {pkg.install_script} wird auf Windows übersprungen")
+            else:
+                subprocess.run([script_path], check=True)
 
     # Binär-Wrapper in bin-Verzeichnis verknüpfen
     for file in pkg.files:
@@ -98,14 +106,18 @@ def install_package(pkg: Package, force: bool = False, local_search_dirs: Option
             os.chmod(file.dest, os.stat(file.dest).st_mode | stat.S_IXUSR)
         elif pkg.installer == "binary" and not file.dest:
             # Wrapper erstellen
-            wrapper = os.path.join(get_bin_dir(), pkg.name)
-            target_bin = os.path.join(pkg_dir, file.filename)
-            with open(wrapper, "w", encoding="utf-8") as w:
-                if sys.platform == "win32":
-                    w.write(f'@echo off\nexec "{target_bin}" %*')
-                else:
+            if sys.platform == "win32":
+                # cmd.exe kennt kein "exec" -> .cmd-Wrapper ohne exec
+                wrapper = os.path.join(get_bin_dir(), pkg.name + ".cmd")
+                target_bin = os.path.join(pkg_dir, file.filename)
+                with open(wrapper, "w", encoding="utf-8", newline="\r\n") as w:
+                    w.write(f'@echo off\r\n"{target_bin}" %*\r\n')
+            else:
+                wrapper = os.path.join(get_bin_dir(), pkg.name)
+                target_bin = os.path.join(pkg_dir, file.filename)
+                with open(wrapper, "w", encoding="utf-8") as w:
                     w.write(f"#!/bin/sh\nexec \"{target_bin}\" \"$@\"\n")
-            os.chmod(wrapper, 0o755)
+                os.chmod(wrapper, 0o755)
 
     print(f"[installiert] {pkg.name} {pkg.version} installiert nach {pkg_dir}")
 
@@ -121,9 +133,10 @@ def uninstall_package(name: str, version: Optional[str] = None) -> List[str]:
                     shutil.rmtree(os.path.join(install_dir, entry))
                     removed.append(entry)
 
-    # Wrapper entfernen
-    wrapper = os.path.join(get_bin_dir(), name)
-    if os.path.exists(wrapper):
-        os.remove(wrapper)
+    # Wrapper entfernen (Unix ohne Endung, Windows mit .cmd)
+    for wname in (name, name + ".cmd"):
+        wrapper = os.path.join(get_bin_dir(), wname)
+        if os.path.exists(wrapper):
+            os.remove(wrapper)
 
     return removed
