@@ -5,9 +5,13 @@ Metadaten. Dieses Skript liest mark_os/packages/<name>/pkg.json, liest die
 zugehörigen Quelldateien und schickt beides an den Server.
 
 Usage:
-    python server/seed.py                          # Standard: Render-URL
+    export ARCHIVE_TOKEN=...                # vom Server (ENV-Variable)
+    python server/seed.py                   # Standard: Render-URL
     python server/seed.py --url http://127.0.0.1:8010
-    python server/seed.py --prune                  # entfernt Pakete, die lokal nicht mehr existieren
+    python server/seed.py --prune           # entfernt Pakete, die lokal nicht mehr existieren
+
+Der Server verlangt für Schreibzugriffe ein Bearer-Token (ARCHIVE_TOKEN).
+Lesen (index.json, /packages, /files) bleibt öffentlich.
 """
 
 import argparse
@@ -60,11 +64,19 @@ def load_local_packages():
     return result
 
 
+def _token() -> str:
+    return os.environ.get("ARCHIVE_TOKEN", "").strip()
+
+
 def post_json(url, payload, method="POST"):
+    headers = {"Content-Type": "application/json"}
+    token = _token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method=method,
     )
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -84,6 +96,11 @@ def main():
     args = ap.parse_args()
 
     print(f"Archiv: {args.url}")
+    if not _token():
+        print(
+            "[warnung] ENV-Variable ARCHIVE_TOKEN ist nicht gesetzt – "
+            "der Server lehnt Schreibzugriffe ab (Fail-Closed)."
+        )
     try:
         health = get_json(f"{args.url}/health")
         print(f"Health: {health}")
@@ -93,6 +110,29 @@ def main():
     local = load_local_packages()
     print(f"Lokale Pakete: {', '.join(m['name'] for m, _ in local)}\n")
 
+    try:
+        _sync(args, local)
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail", "")
+        except Exception:
+            pass
+        raise SystemExit(f"[fehler] HTTP {e.code}: {detail or e.reason}")
+
+    # Ergebnis prüfen
+    index = get_json(f"{args.url}/index.json")
+    print(f"\nindex.json: {len(index['packages'])} Paket(e)")
+    for p in index["packages"]:
+        for f in p["files"]:
+            print(
+                f"  {p['name']} {p['version']}: {f['filename']} "
+                f"-> {f.get('url') or '(ohne URL)'}"
+                + (f"  sha256={f.get('sha256', '')[:12]}…" if f.get("sha256") else "  sha256=FEHLT")
+            )
+
+
+def _sync(args, local):
     for meta, contents in local:
         name, version = meta["name"], meta["version"]
 
@@ -115,13 +155,6 @@ def main():
             if pkg["name"] not in local_names:
                 post_json(f"{args.url}/packages/{pkg['name']}", {}, method="DELETE")
                 print(f"  [gelöscht] {pkg['name']} (nur noch remote vorhanden)")
-
-    # Ergebnis prüfen
-    index = get_json(f"{args.url}/index.json")
-    print(f"\nindex.json: {len(index['packages'])} Paket(e)")
-    for p in index["packages"]:
-        for f in p["files"]:
-            print(f"  {p['name']} {p['version']}: {f['filename']} -> {f.get('url') or '(ohne URL)'}")
 
 
 if __name__ == "__main__":

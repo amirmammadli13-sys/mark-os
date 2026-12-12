@@ -5,8 +5,13 @@ import os
 from typing import List, Optional
 
 import base64
+import hashlib
+import secrets
+from typing import Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, File, Body, Request
+from fastapi import (
+    FastAPI, Depends, HTTPException, Query, UploadFile, File, Body, Request, Header,
+)
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
@@ -27,6 +32,37 @@ app = FastAPI(
     description="Online-Paketmanager für mark-os CLI",
     version="1.0.0",
 )
+
+
+# ──────────────────────────────────────────────
+# Schreibschutz
+#
+# Lesen (index.json, /packages, /files) muss öffentlich sein – davon hängt
+# jede Installation ab. SCHREIBEN aber nicht: Ohne Token könnte jeder
+# Pakete ins Archiv laden und damit beliebige Dateien auf den Rechnern
+# aller Nutzer ausspielen, die dieses Archiv verwenden.
+# ──────────────────────────────────────────────
+ARCHIVE_TOKEN = os.environ.get("ARCHIVE_TOKEN", "").strip()
+
+
+def require_write_access(authorization: Optional[str] = Header(None)):
+    """Depends() für alle schreibenden Endpunkte. Fail-closed: ohne
+    gesetztes ARCHIVE_TOKEN bleibt das Archiv schreibgeschützt."""
+    if not ARCHIVE_TOKEN:
+        raise HTTPException(
+            503,
+            "Archiv ist schreibgeschützt: ENV-Variable ARCHIVE_TOKEN ist nicht gesetzt.",
+        )
+    if not authorization:
+        raise HTTPException(
+            401, "Authorization fehlt. Erwartet: 'Authorization: Bearer <token>'"
+        )
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(
+        value.encode("utf-8"), ARCHIVE_TOKEN.encode("utf-8")
+    ):
+        raise HTTPException(403, "Ungültiges Token")
+    return True
 
 
 # ──────────────────────────────────────────────
@@ -83,7 +119,11 @@ def get_latest(name: str, db: Session = Depends(get_db)):
 
 
 @app.post("/packages", response_model=PackageOut, status_code=201)
-def create_package(pkg: PackageCreate, db: Session = Depends(get_db)):
+def create_package(
+    pkg: PackageCreate,
+    db: Session = Depends(get_db),
+    _auth: bool = Depends(require_write_access),
+):
     # Repository finden oder anlegen
     repo = db.query(Repository).filter(Repository.name == pkg.repository).first()
     if not repo:
@@ -91,13 +131,34 @@ def create_package(pkg: PackageCreate, db: Session = Depends(get_db)):
         db.add(repo)
         db.flush()
 
+    # SHA-256 nachträglich berechnen bzw. gegen den Inhalt prüfen.
+    # Ohne Hash ist die Integritätsprüfung des CLI wirkungslos.
+    files = []
+    for f in pkg.files:
+        d = f.model_dump()
+        expected = None
+        if d.get("content") is not None:
+            expected = hashlib.sha256(d["content"].encode("utf-8")).hexdigest()
+        elif d.get("content_b64"):
+            expected = hashlib.sha256(base64.b64decode(d["content_b64"])).hexdigest()
+
+        if expected is not None:
+            if d.get("sha256") and d["sha256"].lower() != expected:
+                raise HTTPException(
+                    400,
+                    f"sha256 für '{d['filename']}' stimmt nicht mit dem Inhalt überein "
+                    f"(erwartet {expected})",
+                )
+            d["sha256"] = expected
+        files.append(d)
+
     new_pkg = Package(
         name=pkg.name,
         version=pkg.version,
         description=pkg.description,
         depends=pkg.depends,
         platforms=pkg.platforms,
-        files=[f.model_dump() for f in pkg.files],
+        files=files,
         installer=pkg.installer,
         install_script=pkg.install_script,
         homepage=pkg.homepage,
@@ -156,7 +217,11 @@ def get_package_file(name: str, filename: str, db: Session = Depends(get_db)):
 
 
 @app.delete("/packages/{name}")
-def delete_package(name: str, db: Session = Depends(get_db)):
+def delete_package(
+    name: str,
+    db: Session = Depends(get_db),
+    _auth: bool = Depends(require_write_access),
+):
     deleted = db.query(Package).filter(Package.name == name).delete()
     db.commit()
     if not deleted:
@@ -173,7 +238,11 @@ def list_repos(db: Session = Depends(get_db)):
 
 
 @app.post("/repos", response_model=RepositoryOut, status_code=201)
-def create_repo(repo: RepositoryCreate, db: Session = Depends(get_db)):
+def create_repo(
+    repo: RepositoryCreate,
+    db: Session = Depends(get_db),
+    _auth: bool = Depends(require_write_access),
+):
     existing = db.query(Repository).filter(Repository.name == repo.name).first()
     if existing:
         raise HTTPException(409, f"Repo '{repo.name}' existiert bereits")
@@ -185,7 +254,11 @@ def create_repo(repo: RepositoryCreate, db: Session = Depends(get_db)):
 
 
 @app.post("/repos/{name}/sync")
-def sync_repo(name: str, db: Session = Depends(get_db)):
+def sync_repo(
+    name: str,
+    db: Session = Depends(get_db),
+    _auth: bool = Depends(require_write_access),
+):
     """Importiert einen index.json von einer URL ins eigene Archiv."""
     import urllib.request
     repo = db.query(Repository).filter(Repository.name == name).first()
