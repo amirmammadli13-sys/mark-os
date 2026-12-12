@@ -48,6 +48,11 @@ class PackageFileSchema(BaseModel):
     def _valid_dest(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
             return v
+        if os.path.isabs(v) or v.startswith("~"):
+            raise ValueError(
+                f"dest muss relativ zum Datenverzeichnis sein (z.B. 'bin/foo'), "
+                f"nicht absolut: {v!r}"
+            )
         return _reject_traversal(v, "dest")
 
     @field_validator("url")

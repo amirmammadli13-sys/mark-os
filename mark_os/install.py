@@ -194,10 +194,17 @@ def install_package(pkg: Package, force: bool = False, local_search_dirs: Option
         # Binär-Wrapper in bin-Verzeichnis verknüpfen
         for file in pkg.files:
             if file.dest:
-                # Nur innerhalb des eigenen Datenverzeichnisses erlaubt.
-                # Ein beliebiger absoluter Pfad wäre ein schreibender Angriff
-                # auf beliebige Dateien des Nutzers.
-                dest_path = _check_inside(
+                # dest ist IMMER relativ zum Datenverzeichnis.
+                # Absolute Pfade werden abgelehnt: in einem Archiv, das viele
+                # Nutzer verwenden, ist ein absoluter Pfad sowieso falsch
+                # (jeder hat anderen Home-Pfad) – und er wäre ein schreibender
+                # Angriff auf beliebige Dateien.
+                if os.path.isabs(file.dest) or file.dest.startswith("~"):
+                    raise RuntimeError(
+                        f"dest für '{file.filename}' muss relativ zum "
+                        f"Datenverzeichnis sein, nicht absolut: '{file.dest}'"
+                    )
+                dest_path = _safe_join(
                     get_data_dir(), file.dest, f"Zielpfad für '{file.filename}'"
                 )
                 os.makedirs(os.path.dirname(dest_path), exist_ok=True)
