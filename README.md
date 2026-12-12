@@ -54,10 +54,8 @@ pip install mark_os_pkg-0.1.0-py3-none-any.whl
 ## Schnellstart
 
 ```bash
-# Eigenes Archiv verbinden (einmalig)
-mark-os repo add online https://mark-os-xxxx.onrender.com
-
-# Pakete suchen und installieren
+# Pakete suchen und installieren – das Online-Archiv ist ab Werk aktiv,
+# KEIN repo add nötig (wie bei apt/pip/npm)
 mark-os search tetris
 mark-os install tetris
 
@@ -70,6 +68,29 @@ mark-os run calc-cli 5 + 3
 
 # Entfernen
 mark-os remove tetris
+
+# Welche Quellen sind aktiv?
+mark-os repo list
+```
+
+### Mitgelieferte Quellen
+
+| Quelle | Inhalt | Ändern |
+|---|---|---|
+| `mitgeliefert` | Beispiele, die mit dem Paket kommen | `mark-os repo remove mitgeliefert` |
+| `online` | Das öffentliche Archiv auf Render | `mark-os repo remove online` |
+
+Zusätzliche eigene Archiven:
+
+```bash
+mark-os repo add firmen-intern https://archive.example.com
+mark-os repo remove firmen-intern
+```
+
+Die Online-Quelle ist per Umgebungsvariable überschreibbar, ohne Codeänderung:
+
+```bash
+export MARK_OS_REPO=https://mein-eigener-server.example.com
 ```
 
 ### Warum kein `sudo`?
@@ -107,7 +128,8 @@ export PATH="$HOME/Library/Application Support/mark-os/bin:$PATH"
 
 ## Eigenes Archiv betreiben (für mehrere Nutzer)
 
-Der Server teilt ein Archiv mit allen – Nutzer verbinden es per `repo add`.
+Der Server teilt ein Archiv mit allen. Andere Nutzer brauchen dafür **keinen**
+`repo add` – die URL steht als Standard im Paket (`MARK_OS_REPO` überschreibt sie).
 
 ```bash
 cd server
@@ -117,6 +139,22 @@ uvicorn main:app --port 8000
 
 Lokal testen: http://localhost:8000 (Web-UI), http://localhost:8000/docs (API)
 
+### Pakete hochladen
+
+Ein Paket braucht **Dateiinhalt**, sonst kann der CLI nichts herunterladen:
+
+```bash
+# Alle lokalen Beispiele mit Inhalt ins Archiv laden
+python server/seed.py --url http://localhost:8000
+
+# Oder gezielt über die API
+curl -X POST http://localhost:8000/packages \
+  -H "Content-Type: application/json" \
+  -d '{"name":"mein-paket","version":"1.0.0","description":"...",
+       "platforms":["linux","windows","macos"],
+       "files":[{"filename":"main.py","content":"print('hi')"}]}'
+```
+
 ### API-Endpunkte
 
 | Endpunkt | Beschreibung |
@@ -124,8 +162,10 @@ Lokal testen: http://localhost:8000 (Web-UI), http://localhost:8000/docs (API)
 | `GET /` | Web-UI |
 | `GET /packages` | Alle Pakete (`?search=`, `?platform=`) |
 | `GET /packages/{name}` | Ein Paket |
-| `POST /packages` | Paket hochladen |
-| `GET /index.json` | CLI-kompatibler Archiv-Index |
+| `POST /packages` | Paket hochladen (inkl. `content`) |
+| `DELETE /packages/{name}` | Paket entfernen |
+| `GET /files/{name}/{filename}` | **Dateiinhalt** – das eigentliche Archiv |
+| `GET /index.json` | CLI-kompatibler Archiv-Index (mit Download-URLs) |
 | `GET /search?q=` | Suchen |
 | `GET /docs` | Interaktive API-Doku |
 | `GET /health` | Health-Check |
