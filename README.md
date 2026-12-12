@@ -141,14 +141,19 @@ Lokal testen: http://localhost:8000 (Web-UI), http://localhost:8000/docs (API)
 
 ### Pakete hochladen
 
-Ein Paket braucht **Dateiinhalt**, sonst kann der CLI nichts herunterladen:
+**Lesen ist öffentlich, Schreiben nicht.** Alle schreibenden Endpunkte
+verlangen ein Bearer-Token aus der Env-Variable `ARCHIVE_TOKEN`. Ist sie
+nicht gesetzt, ist das Archiv schreibgeschützt (Fail-Closed).
 
 ```bash
+export ARCHIVE_TOKEN="$(openssl rand -hex 24)"
+
 # Alle lokalen Beispiele mit Inhalt ins Archiv laden
 python server/seed.py --url http://localhost:8000
 
 # Oder gezielt über die API
 curl -X POST http://localhost:8000/packages \
+  -H "Authorization: Bearer $ARCHIVE_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"mein-paket","version":"1.0.0","description":"...",
        "platforms":["linux","windows","macos"],
@@ -157,18 +162,36 @@ curl -X POST http://localhost:8000/packages \
 
 ### API-Endpunkte
 
-| Endpunkt | Beschreibung |
-|---|---|
-| `GET /` | Web-UI |
-| `GET /packages` | Alle Pakete (`?search=`, `?platform=`) |
-| `GET /packages/{name}` | Ein Paket |
-| `POST /packages` | Paket hochladen (inkl. `content`) |
-| `DELETE /packages/{name}` | Paket entfernen |
-| `GET /files/{name}/{filename}` | **Dateiinhalt** – das eigentliche Archiv |
-| `GET /index.json` | CLI-kompatibler Archiv-Index (mit Download-URLs) |
-| `GET /search?q=` | Suchen |
-| `GET /docs` | Interaktive API-Doku |
-| `GET /health` | Health-Check |
+| Endpunkt | Beschreibung | Zugriff |
+|---|---|---|
+| `GET /` | Web-UI | öffentlich |
+| `GET /packages` | Alle Pakete (`?search=`, `?platform=`) | öffentlich |
+| `GET /packages/{name}` | Ein Paket | öffentlich |
+| `POST /packages` | Paket hochladen (inkl. `content`) | **Token** |
+| `DELETE /packages/{name}` | Paket entfernen | **Token** |
+| `GET /files/{name}/{filename}` | **Dateiinhalt** – das eigentliche Archiv | öffentlich |
+| `GET /index.json` | CLI-kompatibler Archiv-Index (mit Download-URLs) | öffentlich |
+| `GET /search?q=` | Suchen | öffentlich |
+| `GET /docs` | Interaktive API-Doku | öffentlich |
+| `GET /health` | Health-Check | öffentlich |
+
+`POST /repos` und `POST /repos/{name}/sync` ebenfalls nur mit Token.
+
+### Sicherheit
+
+Der Archiv-Index kommt von einem Server und steuert, wohin der CLI schreibt.
+Beide Seiten prüfen deshalb jedes Ziel:
+
+| Maßnahme | CLI (`mark_os/install.py`) | Server (`server/schemas.py`) |
+|---|---|---|
+| Path-Traversal (`../../.bashrc`) | `_safe_join` / `_check_inside` prüfen jeden Pfad | `filename`, `dest`, `install_script` verwerfen `..` |
+| Paketname/Version in Pfaden | `_safe_name`: nur `A-Za-z0-9._-` | gleiche Regel per Pydantic |
+| `dest` | nur relativ zum Datenverzeichnis | absolute Pfade abgelehnt |
+| Integrität | SHA-256 wird bei jedem Download geprüft | Hash wird beim Anlegen berechnet und gegen den Inhalt geprüft |
+| Schreibschutz | – | `Authorization: Bearer <ARCHIVE_TOKEN>` |
+
+Ohne gültigen Hash bricht die Installation ab und das halbe Paket wird
+entfernt.
 
 ### Deployment (kostenlos)
 
@@ -178,7 +201,12 @@ curl -X POST http://localhost:8000/packages \
 | **Neon.tech** | PostgreSQL | Free-Tier |
 
 `Dockerfile` und `render.yaml` liegen im Repo – Render deployed direkt daraus.
-Die `DATABASE_URL` aus Neon als Env-Variable eintragen, fertig.
+Als Env-Variablen eintragen:
+
+| Variable | Inhalt |
+|---|---|
+| `DATABASE_URL` | Neon-PostgreSQL-Verbindung |
+| `ARCHIVE_TOKEN` | `openssl rand -hex 24` – nötig zum Hochladen von Paketen |
 
 ---
 
@@ -256,13 +284,19 @@ python -m mark_os.build_index mark_os/packages mark_os/index.json
 # Version in mark_os/__init__.py erhöhen
 vim mark_os/__init__.py
 
-# Bauen und prüfen
-python -m build
-python -m twine check dist/*
+# Bauen und prüfen (TMPDIR zuerst, sonst scheitert build an vollem /tmp)
+TMPDIR=$HOME/tmp python -m build
+TMPDIR=$HOME/tmp python -m twine check dist/*
 
 # Hochladen (Token von https://pypi.org/manage/account/token/)
 TWINE_USERNAME=__token__ TWINE_PASSWORD=pypi-... python -m twine upload dist/*
+
+# Nur bei Serveränderungen: Pakete neu einspielen (berechnet die Hashes neu)
+ARCHIVE_TOKEN=$(cat ~/.config/mark-os/archive_token) python server/seed.py --prune
 ```
+
+Nach dem Upload gilt: erst mit `--no-cache-dir` testen, sonst liefert pip
+eventuell noch die alte Version aus dem Cache.
 
 > **Hinweis:** Wenn `/tmp` (tmpfs) voll ist, mit `TMPDIR=$HOME/tmp` bauen.
 
