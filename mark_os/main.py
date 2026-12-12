@@ -9,6 +9,7 @@ import sys
 from typing import List, Optional
 
 from .config import (
+    DEFAULT_REPOS,
     current_platform,
     get_bin_dir,
     get_config_file,
@@ -36,16 +37,33 @@ def save_config(cfg: dict) -> None:
 
 
 def get_repositories() -> List[Repository]:
+    """Alle Repositories: eigene zuerst, dann die mitgelieferten Standards."""
     cfg = load_config()
     repos: List[Repository] = []
+    seen: set = set()
+
+    # 1) Nutzer-konfigurierte Repos (haben Vorrang gleichen Namens)
     for r in cfg.get("repos", []):
         repos.append(Repository(r["name"], r["url"], local=r.get("local", False)))
+        seen.add(r["name"])
+
+    # 2) Mitgelieferte Standards – außer sie wurden deaktiviert oder überschrieben
+    disabled = set(cfg.get("disabled_repos", []))
+    for r in DEFAULT_REPOS:
+        if r["name"] in seen or r["name"] in disabled:
+            continue
+        repos.append(Repository(r["name"], r["url"], local=r.get("local", False)))
+        seen.add(r["name"])
 
     # Eigenes lokales Archiv automatisch einbinden, falls vorhanden
     own_index = os.path.join(get_data_dir(), "index.json")
-    if os.path.exists(own_index) and not any(r.name == "lokal" for r in repos):
+    if os.path.exists(own_index) and "lokal" not in seen:
         repos.insert(0, Repository("lokal", own_index, local=True))
     return repos
+
+
+def _is_default_repo(name: str) -> bool:
+    return any(r["name"] == name for r in DEFAULT_REPOS)
 
 
 def _all_available(repos: List[Repository]) -> dict:
@@ -78,7 +96,11 @@ def cmd_install(args: argparse.Namespace) -> None:
             # Local file (e.g., index.json)
             local_search_dirs.append(os.path.dirname(r.url))
     for pkg in order:
-        install_package(pkg, force=args.force, local_search_dirs=local_search_dirs)
+        try:
+            install_package(pkg, force=args.force, local_search_dirs=local_search_dirs)
+        except RuntimeError as e:
+            print(f"[fehler] {e}", file=sys.stderr)
+            sys.exit(1)
 
     # Hinweis: bin-Ordner evtl. nicht im PATH
     bin_dir = get_bin_dir()
@@ -153,23 +175,31 @@ def cmd_run(args: argparse.Namespace) -> None:
 
 
 def cmd_search(args: argparse.Namespace) -> None:
-    repos = get_repositories()
-    seen = set()
-    for r in repos:
-        try:
-            results = r.search(args.suchbegriff)
-        except RuntimeError as e:
-            print(f"[warnung] {e}", file=sys.stderr)
-            continue
-        for p in results:
-            if p.name in seen:
-                continue
-            seen.add(p.name)
+    """Sucht Pakete – mit exakt derselben Priorität wie `install`.
+
+    Früher wurde die erste gefundene Version angezeigt, `install` nimmt aber
+    die letzte (höchste Priorität). Beides muss übereinstimmen.
+    """
+    term = args.suchbegriff.lower()
+    available = _all_available(get_repositories())
+    for name in sorted(available):
+        p = available[name]
+        if term in name.lower() or term in (p.description or "").lower():
             print(f"{p.name} {p.version} - {p.description}")
 
 
 def cmd_repo_add(args: argparse.Namespace) -> None:
     cfg = load_config()
+
+    # Nicht doppelt anlegen
+    cfg["repos"] = [r for r in cfg.get("repos", []) if r["name"] != args.name]
+
+    # Falls es ein (deaktivierter) Standard war: wieder aktivieren
+    if _is_default_repo(args.name):
+        disabled = set(cfg.get("disabled_repos", []))
+        disabled.discard(args.name)
+        cfg["disabled_repos"] = sorted(disabled)
+
     cfg.setdefault("repos", []).append(
         {"name": args.name, "url": args.url, "local": args.lokal}
     )
@@ -179,9 +209,42 @@ def cmd_repo_add(args: argparse.Namespace) -> None:
 
 def cmd_repo_list(args: argparse.Namespace) -> None:
     cfg = load_config()
+    seen = set()
     for r in cfg.get("repos", []):
         mark = " (lokal)" if r.get("local") else ""
         print(f"{r['name']}: {r['url']}{mark}")
+        seen.add(r["name"])
+    disabled = set(cfg.get("disabled_repos", []))
+    for r in DEFAULT_REPOS:
+        if r["name"] in seen:
+            continue
+        if r["name"] in disabled:
+            print(f"{r['name']}: {r['url']} (deaktiviert)")
+        else:
+            tag = "Standard, lokal" if r.get("local") else "Standard"
+            print(f"{r['name']}: {r['url']} ({tag})")
+
+
+def cmd_repo_remove(args: argparse.Namespace) -> None:
+    cfg = load_config()
+
+    if _is_default_repo(args.name):
+        # Standard-Repository deaktivieren (Code bleibt, wird nur übersprungen)
+        disabled = set(cfg.get("disabled_repos", []))
+        disabled.add(args.name)
+        cfg["disabled_repos"] = sorted(disabled)
+        cfg["repos"] = [r for r in cfg.get("repos", []) if r["name"] != args.name]
+        save_config(cfg)
+        print(f"[repo] Standard-Repository '{args.name}' deaktiviert")
+        print(f"[tipp] Wieder aktivieren: mark-os repo add {args.name} <url>")
+    else:
+        before = len(cfg.get("repos", []))
+        cfg["repos"] = [r for r in cfg.get("repos", []) if r["name"] != args.name]
+        if len(cfg["repos"]) == before:
+            print(f"[warnung] Repository '{args.name}' nicht gefunden", file=sys.stderr)
+            sys.exit(1)
+        save_config(cfg)
+        print(f"[repo] '{args.name}' entfernt")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -229,6 +292,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     p_repo_add.set_defaults(func=cmd_repo_add)
     p_repo_list = repo_sub.add_parser("list", help="Repositories auflisten")
     p_repo_list.set_defaults(func=cmd_repo_list)
+    p_repo_remove = repo_sub.add_parser("remove", help="Repository entfernen/deaktivieren")
+    p_repo_remove.add_argument("name")
+    p_repo_remove.set_defaults(func=cmd_repo_remove)
 
     args = parser.parse_args(argv)
     args.func(args)

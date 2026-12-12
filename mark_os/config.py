@@ -5,6 +5,21 @@ import sys
 
 APP_NAME = "mark-os"
 
+# ──────────────────────────────────────────────────────────────
+# Standard-Repositories: sind ab Werk aktiv, KEIN repo add nötig.
+# Per Umgebungsvariable überschreibbar (z. B. für eigene Server):
+#   MARK_OS_REPO=https://mein-server.example.com
+# ──────────────────────────────────────────────────────────────
+_DEFAULT_URL = os.environ.get("MARK_OS_REPO", "https://mark-os-khb2.onrender.com").rstrip("/")
+
+# Index der Beispiele-Pakete, die mit dem Paket mitgeliefert werden
+_BUNDLED_INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.json")
+
+DEFAULT_REPOS = [
+    {"name": "mitgeliefert", "url": _BUNDLED_INDEX, "local": True},
+    {"name": "online", "url": _DEFAULT_URL, "local": False},
+]
+
 
 def _user_base() -> str:
     if sys.platform == "win32":

@@ -4,8 +4,10 @@ import json
 import os
 from typing import List, Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, File, Body
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+import base64
+
+from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, File, Body, Request
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
@@ -118,6 +120,41 @@ def increment_download(name: str, db: Session = Depends(get_db)):
     return {"name": name, "downloads": pkg.downloads}
 
 
+# ──────────────────────────────────────────────
+# Datei-Auslieferung – das eigentliche Archiv
+# ──────────────────────────────────────────────
+@app.get("/files/{name}/{filename}")
+def get_package_file(name: str, filename: str, db: Session = Depends(get_db)):
+    """Liefert den Dateiinhalt eines Pakets (Klartext oder Base64-Binär)."""
+    pkg = (
+        db.query(Package)
+        .filter(Package.name == name)
+        .order_by(Package.created_at.desc())
+        .first()
+    )
+    if not pkg:
+        raise HTTPException(404, f"Paket '{name}' nicht gefunden")
+
+    for f in pkg.files or []:
+        if f.get("filename") != filename:
+            continue
+        if f.get("content_b64"):
+            return Response(
+                content=base64.b64decode(f["content_b64"]),
+                media_type="application/octet-stream",
+            )
+        if f.get("content") is not None:
+            return Response(
+                content=f["content"].encode("utf-8"),
+                media_type="text/plain; charset=utf-8",
+            )
+        raise HTTPException(
+            404,
+            f"Für '{filename}' ist nur Metadaten hinterlegt – kein Dateiinhalt.",
+        )
+    raise HTTPException(404, f"Datei '{filename}' nicht in Paket '{name}' gefunden")
+
+
 @app.delete("/packages/{name}")
 def delete_package(name: str, db: Session = Depends(get_db)):
     deleted = db.query(Package).filter(Package.name == name).delete()
@@ -191,18 +228,34 @@ def sync_repo(name: str, db: Session = Depends(get_db)):
 # index.json Export (für den mark-os CLI)
 # ──────────────────────────────────────────────
 @app.get("/index.json", response_model=IndexExport)
-def export_index(db: Session = Depends(get_db)):
-    """Liefert ein index.json, das der mark-os CLI direkt konsumieren kann."""
+def export_index(request: Request, db: Session = Depends(get_db)):
+    """Liefert ein index.json, das der mark-os CLI direkt konsumieren kann.
+
+    Dateien ohne externe URL bekommen einen Link auf den eigenen
+    /files/-Endpunkt, damit der CLI sie herunterladen kann.
+    """
+    base = str(request.base_url).rstrip("/")
     pkgs = db.query(Package).all()
     packages = []
     for p in pkgs:
+        files = []
+        for f in p.files or []:
+            f2 = dict(f)
+            if not f2.get("url") and (
+                f2.get("content") is not None or f2.get("content_b64")
+            ):
+                f2["url"] = f"{base}/files/{p.name}/{f2.get('filename', '')}"
+            # Inhalte nicht mitschicken – die kommen über /files/
+            f2.pop("content", None)
+            f2.pop("content_b64", None)
+            files.append(f2)
         packages.append({
             "name": p.name,
             "version": p.version,
             "description": p.description,
             "depends": p.depends,
             "platforms": p.platforms,
-            "files": p.files,
+            "files": files,
             "installer": p.installer,
             "install_script": p.install_script,
             "homepage": p.homepage,

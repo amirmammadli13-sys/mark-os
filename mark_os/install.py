@@ -31,17 +31,7 @@ def download(url: str, dest: str) -> None:
         shutil.copyfileobj(r, f)
 
 
-def install_package(pkg: Package, force: bool = False, local_search_dirs: Optional[List[str]] = None) -> None:
-    ensure_dirs()
-    plat = current_platform()
-    pkg_dir = os.path.join(get_install_dir(), f"{pkg.name}-{pkg.version}")
-
-    if os.path.exists(pkg_dir) and not force:
-        print(f"[übersprungen] {pkg.name} {pkg.version} ist bereits installiert")
-        return
-
-    os.makedirs(pkg_dir, exist_ok=True)
-
+def _copy_files(pkg: Package, pkg_dir: str, local_search_dirs: Optional[List[str]]) -> None:
     for file in pkg.files:
         target = os.path.join(pkg_dir, file.filename)
 
@@ -63,23 +53,56 @@ def install_package(pkg: Package, force: bool = False, local_search_dirs: Option
             if file.filename.endswith((".sh", ".py", ".bin")) or pkg.installer == "binary":
                 os.chmod(target, os.stat(target).st_mode | stat.S_IXUSR)
         else:
-            # Lokale Datei suchen (z. B. im Verzeichnis der Index-Datei)
+            # Lokale Datei suchen. Mögliche Layouts:
+            #   <repo>/<datei>                   (direkt neben index.json)
+            #   <repo>/packages/<name>/<datei>   (Paket-Unterverzeichnis)
+            #   <repo>/<name>/<datei>
             source = None
             for d in local_search_dirs or []:
-                candidate = os.path.join(d, file.filename)
-                if os.path.isfile(candidate):
-                    source = candidate
+                for candidate in (
+                    os.path.join(d, file.filename),
+                    os.path.join(d, "packages", pkg.name, file.filename),
+                    os.path.join(d, pkg.name, file.filename),
+                ):
+                    if os.path.isfile(candidate):
+                        source = candidate
+                        break
+                if source is not None:
                     break
             if source is None and os.path.isfile(file.filename):
                 source = file.filename
+
             if source is not None:
                 print(f"[kopiere] {file.filename} ...")
                 shutil.copy2(source, target)
                 if file.filename.endswith((".sh", ".py", ".bin")):
                     os.chmod(target, os.stat(target).st_mode | stat.S_IXUSR)
             else:
-                # Platzhalter-Datei ohne URL und ohne lokalen Quell
-                open(target, "a").close()
+                # NIEMALS eine leere Datei erzeugen – das wäre ein stiller Fehler.
+                raise RuntimeError(
+                    f"Quelle für '{file.filename}' nicht gefunden. "
+                    f"Paket '{pkg.name}' hat weder eine Download-URL noch "
+                    f"einen lokalen Dateiinhalt."
+                )
+
+
+def install_package(pkg: Package, force: bool = False, local_search_dirs: Optional[List[str]] = None) -> None:
+    ensure_dirs()
+    plat = current_platform()
+    pkg_dir = os.path.join(get_install_dir(), f"{pkg.name}-{pkg.version}")
+
+    if os.path.exists(pkg_dir) and not force:
+        print(f"[übersprungen] {pkg.name} {pkg.version} ist bereits installiert")
+        return
+
+    os.makedirs(pkg_dir, exist_ok=True)
+
+    try:
+        _copy_files(pkg, pkg_dir, local_search_dirs)
+    except Exception:
+        # Kein halb installiertes Paket zurücklassen
+        shutil.rmtree(pkg_dir, ignore_errors=True)
+        raise
 
     # optionales Install-Skript ausführen
     if pkg.install_script:

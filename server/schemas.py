@@ -1,6 +1,6 @@
 """Pydantic-Schemas für die API."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import List, Optional, Any
 from datetime import datetime
 
@@ -10,6 +10,9 @@ class PackageFileSchema(BaseModel):
     filename: str
     sha256: Optional[str] = None
     dest: Optional[str] = None
+    # Dateiinhalt: Klartext (content) oder Base64 für Binärdateien (content_b64)
+    content: Optional[str] = None
+    content_b64: Optional[str] = None
 
 
 class PackageCreate(BaseModel):
@@ -43,6 +46,15 @@ class PackageOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+    @field_validator("files")
+    @classmethod
+    def _strip_content(cls, v: Any) -> Any:
+        """Dateiinhalt nicht mitschicken – er läuft über /files/{name}/{filename}."""
+        return [
+            {k: val for k, val in (f or {}).items() if k not in ("content", "content_b64")}
+            for f in (v or [])
+        ]
 
 
 class RepositoryCreate(BaseModel):
