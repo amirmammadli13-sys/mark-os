@@ -1,0 +1,19 @@
+{
+  "name": "calc-cli",
+  "version": "2.1.0",
+  "description": "Einfacher Kommandozeilen-Taschenrechner",
+  "depends": [],
+  "platforms": ["linux", "windows", "macos"],
+  "files": [
+    {
+      "url": null,
+      "filename": "calc.py",
+      "sha256": null,
+      "dest": null
+    }
+  ],
+  "installer": "script",
+  "install_script": null,
+  "homepage": "https://example.org/mark-os",
+  "license": "MIT"
+}

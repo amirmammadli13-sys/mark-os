@@ -1,0 +1,42 @@
+{
+  "packages": [
+    {
+      "name": "hello-cli",
+      "version": "1.0.0",
+      "description": "Beispielprogramm: gibt eine Begrüßung aus",
+      "depends": [],
+      "platforms": ["linux", "windows", "macos"],
+      "files": [
+        {
+          "url": null,
+          "filename": "hello.py",
+          "sha256": null,
+          "dest": null
+        }
+      ],
+      "installer": "python",
+      "install_script": "hello.py",
+      "homepage": "https://example.org/pkgman",
+      "license": "MIT"
+    },
+    {
+      "name": "calc-cli",
+      "version": "2.1.0",
+      "description": "Einfacher Kommandozeilen-Taschenrechner",
+      "depends": [],
+      "platforms": ["linux", "windows", "macos"],
+      "files": [
+        {
+          "url": null,
+          "filename": "calc.py",
+          "sha256": null,
+          "dest": null
+        }
+      ],
+      "installer": "python",
+      "install_script": "calc.py",
+      "homepage": "https://example.org/pkgman",
+      "license": "MIT"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "hello-cli",
+  "version": "1.0.0",
+  "description": "Beispielprogramm: gibt eine Begrüßung aus",
+  "depends": [],
+  "platforms": ["linux", "windows", "macos"],
+  "files": [
+    {
+      "url": null,
+      "filename": "hello.py",
+      "sha256": null,
+      "dest": null
+    }
+  ],
+  "installer": "script",
+  "install_script": null,
+  "homepage": "https://example.org/mark-os",
+  "license": "MIT"
+}

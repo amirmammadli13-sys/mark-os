@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.env
+.env.local
+node_modules/
+markos_local.db
+*.db
+.neon/

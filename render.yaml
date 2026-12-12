@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: mark-os
+    runtime: docker
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        sync: false   # Wird in Render-Dashboard gesetzt (Neon-URL)
+    healthCheckPath: /health
+    autoDeploy: true
+
+  - type: web
+    name: mark-os-db
+    runtime: postgres
+    plan: free
+    name: markos

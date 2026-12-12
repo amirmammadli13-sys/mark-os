@@ -1,0 +1,19 @@
+{
+  "name": "tetris",
+  "version": "1.0.0",
+  "description": "Klassisches Tetris im Terminal (curses)",
+  "depends": [],
+  "platforms": ["linux", "macos"],
+  "files": [
+    {
+      "url": null,
+      "filename": "tetris.py",
+      "sha256": null,
+      "dest": null
+    }
+  ],
+  "installer": "binary",
+  "install_script": null,
+  "homepage": "https://example.org/mark-os",
+  "license": "MIT"
+}
